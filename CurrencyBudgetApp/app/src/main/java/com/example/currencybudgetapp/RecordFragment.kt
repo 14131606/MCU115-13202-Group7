@@ -2,9 +2,12 @@ package com.example.currencybudgetapp
 
 import android.app.DatePickerDialog
 import android.os.Bundle
+import android.text.Editable
+import android.text.TextWatcher
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.widget.AdapterView
 import android.widget.ArrayAdapter
 import android.widget.EditText
 import android.widget.Spinner
@@ -29,7 +32,12 @@ class RecordFragment : Fragment() {
     private lateinit var adapter: ExpenseAdapter
 
     private val categories = listOf("餐飲", "交通", "購物", "住宿", "娛樂", "其他")
+    private val filterCategories = listOf("全部", "餐飲", "交通", "購物", "住宿", "娛樂", "其他")
     private val currencies = listOf("JPY", "USD", "TWD", "EUR", "KRW", "CNY", "HKD")
+
+    private var fullExpenseList: List<Expense> = emptyList()
+    private var selectedFilterCategory: String = "全部"
+    private var currentKeyword: String = ""
 
     override fun onCreateView(
         inflater: LayoutInflater,
@@ -44,6 +52,7 @@ class RecordFragment : Fragment() {
         super.onViewCreated(view, savedInstanceState)
 
         setupRecyclerView()
+        setupFilterAndSearch()
         observeViewModel()
 
         binding.fabAddExpense.setOnClickListener {
@@ -68,16 +77,82 @@ class RecordFragment : Fragment() {
         }
     }
 
+    private fun setupFilterAndSearch() {
+        val filterAdapter = ArrayAdapter(
+            requireContext(),
+            android.R.layout.simple_spinner_dropdown_item,
+            filterCategories
+        )
+        binding.spinnerFilterCategory.adapter = filterAdapter
+        binding.spinnerFilterCategory.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                selectedFilterCategory = filterCategories[position]
+                applyFilterAndSearch()
+            }
+
+            override fun onNothingSelected(parent: AdapterView<*>?) {}
+        }
+
+        binding.etSearchKeyword.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                currentKeyword = s?.toString()?.trim().orEmpty()
+                applyFilterAndSearch()
+            }
+            override fun afterTextChanged(s: Editable?) {}
+        })
+    }
+
     private fun observeViewModel() {
         viewModel.allExpenses.observe(viewLifecycleOwner) { expenses ->
-            adapter.submitList(expenses)
-            if (expenses.isNullOrEmpty()) {
-                binding.llEmptyState.visibility = View.VISIBLE
-                binding.rvExpenses.visibility = View.GONE
+            fullExpenseList = expenses ?: emptyList()
+            applyFilterAndSearch()
+        }
+    }
+
+    private fun applyFilterAndSearch() {
+        val filteredList = fullExpenseList.filter { expense ->
+            val matchCategory = (selectedFilterCategory == "全部") ||
+                    (expense.category == selectedFilterCategory)
+
+            val matchKeyword = if (currentKeyword.isEmpty()) {
+                true
             } else {
-                binding.llEmptyState.visibility = View.GONE
-                binding.rvExpenses.visibility = View.VISIBLE
+                val kw = currentKeyword.lowercase(Locale.getDefault())
+                (expense.note?.lowercase(Locale.getDefault())?.contains(kw) == true) ||
+                        expense.currency.lowercase(Locale.getDefault()).contains(kw) ||
+                        expense.date.contains(kw) ||
+                        expense.category.contains(kw)
             }
+            matchCategory && matchKeyword
+        }
+
+        adapter.submitList(filteredList)
+        updateSummaryAndEmptyState(filteredList)
+    }
+
+    private fun updateSummaryAndEmptyState(filteredList: List<Expense>) {
+        val count = filteredList.size
+        val scopeLabel = if (selectedFilterCategory == "全部" && currentKeyword.isEmpty()) {
+            "目前共 $count 筆消費紀錄"
+        } else {
+            "篩選結果：共 $count 筆（總計 ${fullExpenseList.size} 筆）"
+        }
+        binding.tvHeaderSubtitle.text = scopeLabel
+
+        if (filteredList.isEmpty()) {
+            binding.llEmptyState.visibility = View.VISIBLE
+            binding.rvExpenses.visibility = View.GONE
+            if (fullExpenseList.isEmpty()) {
+                binding.tvEmptyTitle.text = "尚無記帳紀錄"
+                binding.tvEmptyDesc.text = "點擊右下角按鈕新增第一筆支出紀錄！"
+            } else {
+                binding.tvEmptyTitle.text = "找不到符合條件的紀錄"
+                binding.tvEmptyDesc.text = "請嘗試切換其他類別或清除搜尋關鍵字"
+            }
+        } else {
+            binding.llEmptyState.visibility = View.GONE
+            binding.rvExpenses.visibility = View.VISIBLE
         }
     }
 
@@ -93,18 +168,15 @@ class RecordFragment : Fragment() {
         val etDate = dialogView.findViewById<EditText>(R.id.etDate)
         val etNote = dialogView.findViewById<EditText>(R.id.etNote)
 
-        // Setup Spinners
         val categoryAdapter = ArrayAdapter(context, android.R.layout.simple_spinner_dropdown_item, categories)
         spinnerCategory.adapter = categoryAdapter
 
         val currencyAdapter = ArrayAdapter(context, android.R.layout.simple_spinner_dropdown_item, currencies)
         spinnerCurrency.adapter = currencyAdapter
 
-        // Default / Prefill date
         val todayStr = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date())
         etDate.setText(expense?.date ?: todayStr)
 
-        // DatePicker dialog on click
         etDate.setOnClickListener {
             val cal = Calendar.getInstance()
             val datePicker = DatePickerDialog(
@@ -122,7 +194,6 @@ class RecordFragment : Fragment() {
             datePicker.show()
         }
 
-        // Prefill existing data if editing
         if (expense != null) {
             val catIdx = categories.indexOf(expense.category)
             if (catIdx >= 0) spinnerCategory.setSelection(catIdx)
@@ -168,9 +239,10 @@ class RecordFragment : Fragment() {
     }
 
     private fun confirmDelete(expense: Expense) {
+        val notePreview = if (!expense.note.isNullOrBlank()) "\n備註：${expense.note}" else ""
         AlertDialog.Builder(requireContext())
             .setTitle("刪除確認")
-            .setMessage("確定要刪除這筆支出嗎？ (${expense.amount} ${expense.currency})")
+            .setMessage("確定要刪除這筆「${expense.category}」支出嗎？\n金額：${expense.amount} ${expense.currency}$notePreview")
             .setPositiveButton("刪除") { dialog, _ ->
                 viewModel.delete(expense)
                 Toast.makeText(requireContext(), "已刪除該筆記帳", Toast.LENGTH_SHORT).show()
