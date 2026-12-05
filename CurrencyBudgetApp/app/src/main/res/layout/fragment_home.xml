@@ -147,9 +147,10 @@
                         android:contentDescription="預算儀表板" />
 
                     <TextView
+                        android:id="@+id/tvDashboardTitle"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="本月預算儀表板 (TWD)"
+                        android:text="旅遊預算儀表板 (TWD)"
                         android:textSize="18sp"
                         android:textStyle="bold"
                         android:textColor="@color/text_primary"
@@ -204,7 +205,7 @@
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="月預算上限"
+                            android:text="旅遊總預算"
                             android:textSize="13sp"
                             android:textColor="@color/text_secondary" />
 
