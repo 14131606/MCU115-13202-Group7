@@ -67,6 +67,7 @@ class RecordFragment : Fragment() {
         binding.btnExportReport.setOnClickListener {
             exportFilteredExpenses()
         }
+
     }
 
     private fun setupRecyclerView() {
@@ -327,5 +328,15 @@ class RecordFragment : Fragment() {
     override fun onDestroyView() {
         super.onDestroyView()
         _binding = null
+    }
+    private fun findBottomNav(view: View): com.google.android.material.bottomnavigation.BottomNavigationView? {
+        if (view is com.google.android.material.bottomnavigation.BottomNavigationView) return view
+        if (view is ViewGroup) {
+            for (i in 0 until view.childCount) {
+                val found = findBottomNav(view.getChildAt(i))
+                if (found != null) return found
+            }
+        }
+        return null
     }
 }

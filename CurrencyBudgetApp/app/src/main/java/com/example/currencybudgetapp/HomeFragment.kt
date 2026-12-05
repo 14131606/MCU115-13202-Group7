@@ -84,7 +84,20 @@ class HomeFragment : Fragment() {
         }
 
         binding.tvViewAllRecords.setOnClickListener {
-            findNavController().navigate(R.id.recordFragment)
+            val rootView = requireActivity().findViewById<ViewGroup>(android.R.id.content)
+            var bottomNav: com.google.android.material.bottomnavigation.BottomNavigationView? = null
+            fun searchNav(v: View) {
+                if (v is com.google.android.material.bottomnavigation.BottomNavigationView) {
+                    bottomNav = v
+                } else if (v is ViewGroup) {
+                    for (i in 0 until v.childCount) searchNav(v.getChildAt(i))
+                }
+            }
+            searchNav(rootView)
+
+            if (bottomNav != null && bottomNav!!.menu.size() > 1) {
+                bottomNav!!.selectedItemId = bottomNav!!.menu.getItem(1).itemId
+            }
         }
     }
 
