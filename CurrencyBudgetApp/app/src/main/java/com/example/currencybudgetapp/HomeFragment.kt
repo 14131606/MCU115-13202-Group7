@@ -12,8 +12,10 @@ import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.widget.ArrayAdapter
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
@@ -45,6 +47,9 @@ class HomeFragment : Fragment() {
         private const val PREF_BUDGET_NAME = "budget_pref"
         private const val KEY_MONTHLY_BUDGET = "monthly_budget"
         private const val DEFAULT_BUDGET = 20000.0
+        private const val KEY_BUDGET_CURRENCY = "budget_currency"
+        private const val DEFAULT_BUDGET_CURRENCY = "TWD"
+        private val BUDGET_CURRENCIES = listOf("TWD", "JPY", "USD", "KRW", "EUR", "CNY", "HKD")
     }
 
     override fun onCreateView(
@@ -92,39 +97,41 @@ class HomeFragment : Fragment() {
     private fun updateDashboard(expenses: List<Expense>) {
         val context = context ?: return
 
-        // 1. Calculate Total Spend in TWD
-        var totalSpendTwd = 0.0
+        // 1. Calculate Total Spend in the budget currency (預算幣別)
+        val budgetCurrency = getSavedBudgetCurrency()
+        binding.tvDashboardTitle.text = "旅遊預算儀表板 ($budgetCurrency)"
+
+        var totalSpent = 0.0
         val categoryMap = mutableMapOf<String, Double>()
 
         for (expense in expenses) {
-            val twdVal = CurrencyHelper.convertCurrency(
+            val converted = CurrencyHelper.convertCurrency(
                 context,
                 expense.amount,
                 expense.currency,
-                "TWD"
+                budgetCurrency
             )
-            totalSpendTwd += twdVal
+            totalSpent += converted
 
             val cat = expense.category ?: "其他"
-            categoryMap[cat] = (categoryMap[cat] ?: 0.0) + twdVal
+            categoryMap[cat] = (categoryMap[cat] ?: 0.0) + converted
         }
 
-        // 2. Get Monthly Budget
-        val monthlyBudget = getSavedBudget()
-        val remainingTwd = max(0.0, monthlyBudget - totalSpendTwd)
-        val percentUsed = if (monthlyBudget > 0) (totalSpendTwd / monthlyBudget) * 100.0 else 0.0
+        // 2. Get Trip Budget (金額以預算幣別計)
+        val budget = getSavedBudget()
+        val remaining = max(0.0, budget - totalSpent)
+        val percentUsed = if (budget > 0) (totalSpent / budget) * 100.0 else 0.0
 
         // 3. Format numbers
-        val formatter = NumberFormat.getNumberInstance(Locale.getDefault())
-        binding.tvTotalSpent.text = "NT$ ${formatter.format(totalSpendTwd.toInt())}"
-        binding.tvMonthlyBudget.text = "NT$ ${formatter.format(monthlyBudget.toInt())}"
+        binding.tvTotalSpent.text = formatMoney(totalSpent, budgetCurrency)
+        binding.tvMonthlyBudget.text = formatMoney(budget, budgetCurrency)
 
-        if (totalSpendTwd > monthlyBudget) {
-            val overAmount = (totalSpendTwd - monthlyBudget).toInt()
-            binding.tvRemainingBudget.text = "超支：NT$ ${formatter.format(overAmount)}"
+        if (totalSpent > budget) {
+            val overAmount = totalSpent - budget
+            binding.tvRemainingBudget.text = "超支：${formatMoney(overAmount, budgetCurrency)}"
             binding.tvRemainingBudget.setTextColor(ContextCompat.getColor(context, R.color.danger_red))
         } else {
-            binding.tvRemainingBudget.text = "剩餘預算：NT$ ${formatter.format(remainingTwd.toInt())}"
+            binding.tvRemainingBudget.text = "剩餘預算：${formatMoney(remaining, budgetCurrency)}"
             binding.tvRemainingBudget.setTextColor(ContextCompat.getColor(context, R.color.success_green))
         }
 
@@ -132,10 +139,10 @@ class HomeFragment : Fragment() {
         binding.progressBudget.progress = percentUsed.toInt().coerceIn(0, 100)
 
         // 4. Update Warning Card & Warning Animations (警告動畫與超標邏輯)
-        updateWarningCardAndAnimation(percentUsed, totalSpendTwd, monthlyBudget)
+        updateWarningCardAndAnimation(percentUsed, totalSpent, budget)
 
         // 5. Render Category Breakdown
-        renderCategoryBreakdown(categoryMap, totalSpendTwd)
+        renderCategoryBreakdown(categoryMap, totalSpent)
 
         // 6. Render Recent Records Preview
         renderRecentRecords(expenses.take(3))
@@ -146,8 +153,8 @@ class HomeFragment : Fragment() {
      */
     private fun updateWarningCardAndAnimation(
         percentUsed: Double,
-        totalSpendTwd: Double,
-        monthlyBudget: Double
+        totalSpent: Double,
+        budget: Double
     ) {
         val context = context ?: return
 
@@ -160,12 +167,9 @@ class HomeFragment : Fragment() {
                 binding.ivWarningIcon.setColorFilter(ContextCompat.getColor(context, R.color.danger_red))
                 binding.tvWarningTitle.text = "⚠️ 警報：總支出已超過預算上限！"
                 binding.tvWarningTitle.setTextColor(ContextCompat.getColor(context, R.color.danger_red))
-                binding.tvWarningMessage.text = String.format(
-                    Locale.getDefault(),
-                    "目前累積支出 (NT$ %,d) 已超越月預算 (NT$ %,d)，請儘快調整支出規劃！",
-                    totalSpendTwd.toInt(),
-                    monthlyBudget.toInt()
-                )
+                val cur = getSavedBudgetCurrency()
+                binding.tvWarningMessage.text =
+                    "目前累積支出 (${formatMoney(totalSpent, cur)}) 已超越旅遊預算 (${formatMoney(budget, cur)})，請儘快調整支出規劃！"
 
                 startWarningAnimations(fastBlink = true)
             }
@@ -250,10 +254,10 @@ class HomeFragment : Fragment() {
         binding.ivWarningIcon.translationX = 0f
     }
 
-    private fun renderCategoryBreakdown(categoryMap: Map<String, Double>, totalSpendTwd: Double) {
+    private fun renderCategoryBreakdown(categoryMap: Map<String, Double>, totalSpent: Double) {
         binding.llCategoryBreakdown.removeAllViews()
 
-        if (categoryMap.isEmpty() || totalSpendTwd <= 0.0) {
+        if (categoryMap.isEmpty() || totalSpent <= 0.0) {
             val emptyTv = TextView(requireContext()).apply {
                 text = "尚無支出紀錄，趕快開始記帳吧！"
                 setTextColor(ContextCompat.getColor(context, R.color.text_secondary))
@@ -263,10 +267,10 @@ class HomeFragment : Fragment() {
             return
         }
 
-        val formatter = NumberFormat.getNumberInstance(Locale.getDefault())
+        val budgetCurrency = getSavedBudgetCurrency()
 
         for ((cat, amount) in categoryMap.entries.sortedByDescending { it.value }) {
-            val percent = (amount / totalSpendTwd) * 100.0
+            val percent = (amount / totalSpent) * 100.0
 
             val itemLayout = LinearLayout(requireContext()).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -290,7 +294,7 @@ class HomeFragment : Fragment() {
             }
 
             val tvVal = TextView(requireContext()).apply {
-                text = "NT$ ${formatter.format(amount.toInt())}"
+                text = formatMoney(amount, budgetCurrency)
                 textSize = 14f
                 setTypeface(null, Typeface.BOLD)
                 setTextColor(ContextCompat.getColor(context, R.color.primary))
@@ -331,10 +335,11 @@ class HomeFragment : Fragment() {
                 setTextColor(ContextCompat.getColor(context, R.color.text_primary))
             }
 
-            val twdVal = CurrencyHelper.convertCurrency(context, exp.amount, exp.currency, "TWD")
+            val budgetCurrency = getSavedBudgetCurrency()
+            val converted = CurrencyHelper.convertCurrency(context, exp.amount, exp.currency, budgetCurrency)
 
             val tvAmt = TextView(context).apply {
-                text = "${formatter.format(exp.amount)} ${exp.currency}\n≈ NT$ ${formatter.format(twdVal.toInt())}"
+                text = "${formatter.format(exp.amount)} ${exp.currency}\n≈ ${formatMoney(converted, budgetCurrency)}"
                 textSize = 13f
                 gravity = Gravity.END
                 setTextColor(ContextCompat.getColor(context, R.color.primary))
@@ -350,25 +355,50 @@ class HomeFragment : Fragment() {
     private fun showEditBudgetDialog() {
         val context = requireContext()
         val currentBudget = getSavedBudget()
+        val currentCurrency = getSavedBudgetCurrency()
+
+        // 預算幣別下拉選單
+        val spinnerCurrency = Spinner(context).apply {
+            adapter = ArrayAdapter(
+                context,
+                android.R.layout.simple_spinner_dropdown_item,
+                BUDGET_CURRENCIES
+            )
+            setSelection(BUDGET_CURRENCIES.indexOf(currentCurrency).coerceAtLeast(0))
+        }
 
         val etInput = EditText(context).apply {
             inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
-            setText(currentBudget.toInt().toString())
+            setText(currentBudget.toLong().toString())
             setSelection(text.length)
-            setHint("請輸入新的月預算 (TWD)")
+            setHint("請輸入本次旅遊總預算")
+        }
+
+        val padding = (20 * resources.displayMetrics.density).toInt()
+        val container = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(padding, padding / 2, padding, 0)
+            addView(TextView(context).apply { text = "預算幣別" })
+            addView(spinnerCurrency)
+            addView(TextView(context).apply {
+                text = "預算金額"
+                setPadding(0, padding / 2, 0, 0)
+            })
+            addView(etInput)
         }
 
         AlertDialog.Builder(context)
-            .setTitle("設定月預算上限 (TWD)")
-            .setMessage("請設定本月的總預算金額：")
-            .setView(etInput)
+            .setTitle("設定旅遊預算")
+            .setMessage("請選擇預算幣別並輸入本次旅遊的總預算：")
+            .setView(container)
             .setPositiveButton("確定儲存") { dialog, _ ->
                 val inputStr = etInput.text.toString().trim()
                 val newBudget = inputStr.toDoubleOrNull()
+                val newCurrency = BUDGET_CURRENCIES[spinnerCurrency.selectedItemPosition]
                 if (newBudget != null && newBudget > 0) {
-                    saveBudget(newBudget)
+                    saveBudget(newBudget, newCurrency)
                     Toast.makeText(context, "預算設定完成！", Toast.LENGTH_SHORT).show()
-                    UsageTracker(context).logEvent("修訂預算: $newBudget TWD")
+                    UsageTracker(context).logEvent("修訂預算: $newBudget $newCurrency")
                     viewModel.allExpenses.value?.let { updateDashboard(it) }
                 } else {
                     Toast.makeText(context, "請輸入有效的預算金額", Toast.LENGTH_SHORT).show()
@@ -384,9 +414,26 @@ class HomeFragment : Fragment() {
         return prefs.getFloat(KEY_MONTHLY_BUDGET, DEFAULT_BUDGET.toFloat()).toDouble()
     }
 
-    private fun saveBudget(amount: Double) {
+    private fun getSavedBudgetCurrency(): String {
         val prefs = requireContext().getSharedPreferences(PREF_BUDGET_NAME, Context.MODE_PRIVATE)
-        prefs.edit().putFloat(KEY_MONTHLY_BUDGET, amount.toFloat()).apply()
+        return prefs.getString(KEY_BUDGET_CURRENCY, DEFAULT_BUDGET_CURRENCY) ?: DEFAULT_BUDGET_CURRENCY
+    }
+
+    private fun saveBudget(amount: Double, currency: String) {
+        val prefs = requireContext().getSharedPreferences(PREF_BUDGET_NAME, Context.MODE_PRIVATE)
+        prefs.edit()
+            .putFloat(KEY_MONTHLY_BUDGET, amount.toFloat())
+            .putString(KEY_BUDGET_CURRENCY, currency)
+            .apply()
+    }
+
+    // 依幣別格式化金額：TWD 顯示 NT$，其他幣別顯示幣別代碼
+    private fun formatMoney(amount: Double, currency: String): String {
+        val formatter = NumberFormat.getNumberInstance(Locale.getDefault()).apply {
+            maximumFractionDigits = 0
+        }
+        val prefix = if (currency == "TWD") "NT$" else currency
+        return "$prefix ${formatter.format(amount)}"
     }
 
     override fun onDestroyView() {
