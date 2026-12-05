@@ -1,7 +1,10 @@
 package com.example.currencybudgetapp
 
 import android.os.Bundle
+import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import com.example.currencybudgetapp.databinding.ActivityUsageStatsBinding
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -9,14 +12,44 @@ import java.util.Locale
 
 class UsageStatsActivity : AppCompatActivity() {
     private lateinit var binding: ActivityUsageStatsBinding
+    private lateinit var tracker: UsageTracker
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         binding = ActivityUsageStatsBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
-        val tracker = UsageTracker(this)
+        ViewCompat.setOnApplyWindowInsetsListener(binding.root) { view, insets ->
+            val statusBarHeight = insets.getInsets(WindowInsetsCompat.Type.statusBars()).top
+            view.setPadding(view.paddingLeft, statusBarHeight, view.paddingRight, view.paddingBottom)
+            insets
+        }
 
+        tracker = UsageTracker(this)
+
+        // 返回按鈕
+        binding.btnBack.setOnClickListener {
+            finish() // 關閉此頁面，回到設定頁
+        }
+
+        displayData()
+
+        // 清除操作軌跡按鈕
+        binding.btnClear.setOnClickListener {
+            tracker.clearEvents()
+            Toast.makeText(this, "操作軌跡已清除", Toast.LENGTH_SHORT).show()
+            displayData()
+        }
+
+        // 清除全部紀錄按鈕
+        binding.btnClearAll.setOnClickListener {
+            tracker.clearAll()
+            Toast.makeText(this, "所有使用紀錄已清除", Toast.LENGTH_SHORT).show()
+            displayData()
+        }
+    }
+
+    private fun displayData() {
         binding.tvOpenCount.text = "App 開啟次數:${tracker.getOpenCount()} 次"
 
         val last = tracker.getLastOpenTime()
@@ -37,11 +70,6 @@ class UsageStatsActivity : AppCompatActivity() {
         val events = tracker.getEvents()
         binding.tvEvents.text =
             if (events.isEmpty()) "尚無紀錄" else events.reversed().joinToString("\n")
-
-        binding.btnClear.setOnClickListener {
-            tracker.clearEvents()
-            recreate() // 重新整理畫面
-        }
     }
 
     override fun onStop() {

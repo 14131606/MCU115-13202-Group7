@@ -67,4 +67,5 @@ class UsageTracker(context: Context) {
     }
 
     fun clearEvents() = prefs.edit().remove("events").apply()
+    fun clearAll() = prefs.edit().clear().apply()
 }
