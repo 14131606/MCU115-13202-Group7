@@ -1,6 +1,7 @@
 package com.example.currencybudgetapp
 
 import android.app.DatePickerDialog
+import android.content.Intent
 import android.os.Bundle
 import android.text.Editable
 import android.text.TextWatcher
@@ -33,10 +34,13 @@ class RecordFragment : Fragment() {
 
     private val categories = listOf("餐飲", "交通", "購物", "住宿", "娛樂", "其他")
     private val filterCategories = listOf("全部", "餐飲", "交通", "購物", "住宿", "娛樂", "其他")
+    private val sortOptions = listOf("日期：新 → 舊", "日期：舊 → 新", "金額：高 → 低", "金額：低 → 高")
     private val currencies = listOf("JPY", "USD", "TWD", "EUR", "KRW", "CNY", "HKD")
 
     private var fullExpenseList: List<Expense> = emptyList()
+    private var currentFilteredList: List<Expense> = emptyList()
     private var selectedFilterCategory: String = "全部"
+    private var selectedSortIndex: Int = 0
     private var currentKeyword: String = ""
 
     override fun onCreateView(
@@ -52,12 +56,16 @@ class RecordFragment : Fragment() {
         super.onViewCreated(view, savedInstanceState)
 
         setupRecyclerView()
-        setupFilterAndSearch()
+        setupFilterSortAndSearch()
         observeViewModel()
 
         binding.fabAddExpense.setOnClickListener {
             UsageTracker(requireContext()).logEvent("按下了新增記帳按鈕")
             showExpenseDialog(null)
+        }
+
+        binding.btnExportReport.setOnClickListener {
+            exportFilteredExpenses()
         }
     }
 
@@ -77,7 +85,7 @@ class RecordFragment : Fragment() {
         }
     }
 
-    private fun setupFilterAndSearch() {
+    private fun setupFilterSortAndSearch() {
         val filterAdapter = ArrayAdapter(
             requireContext(),
             android.R.layout.simple_spinner_dropdown_item,
@@ -87,7 +95,22 @@ class RecordFragment : Fragment() {
         binding.spinnerFilterCategory.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
                 selectedFilterCategory = filterCategories[position]
-                applyFilterAndSearch()
+                applyFilterSortAndSearch()
+            }
+
+            override fun onNothingSelected(parent: AdapterView<*>?) {}
+        }
+
+        val sortAdapter = ArrayAdapter(
+            requireContext(),
+            android.R.layout.simple_spinner_dropdown_item,
+            sortOptions
+        )
+        binding.spinnerSortOrder.adapter = sortAdapter
+        binding.spinnerSortOrder.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                selectedSortIndex = position
+                applyFilterSortAndSearch()
             }
 
             override fun onNothingSelected(parent: AdapterView<*>?) {}
@@ -97,7 +120,7 @@ class RecordFragment : Fragment() {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
                 currentKeyword = s?.toString()?.trim().orEmpty()
-                applyFilterAndSearch()
+                applyFilterSortAndSearch()
             }
             override fun afterTextChanged(s: Editable?) {}
         })
@@ -106,12 +129,12 @@ class RecordFragment : Fragment() {
     private fun observeViewModel() {
         viewModel.allExpenses.observe(viewLifecycleOwner) { expenses ->
             fullExpenseList = expenses ?: emptyList()
-            applyFilterAndSearch()
+            applyFilterSortAndSearch()
         }
     }
 
-    private fun applyFilterAndSearch() {
-        val filteredList = fullExpenseList.filter { expense ->
+    private fun applyFilterSortAndSearch() {
+        val filtered = fullExpenseList.filter { expense ->
             val matchCategory = (selectedFilterCategory == "全部") ||
                     (expense.category == selectedFilterCategory)
 
@@ -127,8 +150,17 @@ class RecordFragment : Fragment() {
             matchCategory && matchKeyword
         }
 
-        adapter.submitList(filteredList)
-        updateSummaryAndEmptyState(filteredList)
+        val sortedList = when (selectedSortIndex) {
+            0 -> filtered.sortedByDescending { it.date }
+            1 -> filtered.sortedBy { it.date }
+            2 -> filtered.sortedByDescending { it.amount }
+            3 -> filtered.sortedBy { it.amount }
+            else -> filtered
+        }
+
+        currentFilteredList = sortedList
+        adapter.submitList(sortedList)
+        updateSummaryAndEmptyState(sortedList)
     }
 
     private fun updateSummaryAndEmptyState(filteredList: List<Expense>) {
@@ -154,6 +186,45 @@ class RecordFragment : Fragment() {
             binding.llEmptyState.visibility = View.GONE
             binding.rvExpenses.visibility = View.VISIBLE
         }
+    }
+
+    private fun exportFilteredExpenses() {
+        if (currentFilteredList.isEmpty()) {
+            Toast.makeText(requireContext(), "目前沒有可匯出的記帳紀錄", Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        val exportTime = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(Date())
+        val currencyTotals = currentFilteredList
+            .groupBy { it.currency }
+            .mapValues { entry -> entry.value.sumOf { it.amount } }
+
+        val sb = StringBuilder()
+        sb.appendLine("【多幣別記帳管理 - 消費明細報表】")
+        sb.appendLine("匯出時間：$exportTime")
+        sb.appendLine("篩選條件：類別 [$selectedFilterCategory] / 排序 [${sortOptions[selectedSortIndex]}]")
+        sb.appendLine("總計筆數：${currentFilteredList.size} 筆")
+        sb.appendLine("----------------------------------------")
+
+        currentFilteredList.forEachIndexed { index, item ->
+            val noteText = if (item.note.isNullOrBlank()) "無備註" else item.note
+            sb.appendLine("${index + 1}. [${item.date}] ${item.category} | ${item.amount} ${item.currency} ($noteText)")
+        }
+
+        sb.appendLine("----------------------------------------")
+        sb.appendLine("各幣別小計：")
+        currencyTotals.forEach { (currency, total) ->
+            sb.appendLine("• $currency：${String.format(Locale.getDefault(), "%.2f", total)}")
+        }
+
+        UsageTracker(requireContext()).logEvent("匯出記帳明細報表 (${currentFilteredList.size} 筆)")
+
+        val shareIntent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_SUBJECT, "多幣別記帳明細報表 ($exportTime)")
+            putExtra(Intent.EXTRA_TEXT, sb.toString())
+        }
+        startActivity(Intent.createChooser(shareIntent, "匯出或分享記帳明細"))
     }
 
     private fun showExpenseDialog(expense: Expense?) {
