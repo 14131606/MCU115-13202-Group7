@@ -22,7 +22,6 @@ import androidx.appcompat.app.AlertDialog
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.viewModels
-import androidx.navigation.fragment.findNavController
 import com.example.currencybudgetapp.api.CurrencyHelper
 import com.example.currencybudgetapp.database.Expense
 import com.example.currencybudgetapp.databinding.FragmentHomeBinding
@@ -244,7 +243,7 @@ class HomeFragment : Fragment() {
         }
 
         // 3. 觸發一次震撼搖晃動畫 (Shake animation when triggered)
-        val shakeAnimator = ObjectAnimator.ofFloat(
+        ObjectAnimator.ofFloat(
             binding.ivWarningIcon,
             "translationX",
             0f, 15f, -15f, 10f, -10f, 5f, -5f, 0f
@@ -422,21 +421,26 @@ class HomeFragment : Fragment() {
             .show()
     }
 
+    private fun getUserBudgetPrefix(): String {
+        val username = AuthManager(requireContext()).currentUser().ifEmpty { "default" }
+        return "${username}_"
+    }
+
     private fun getSavedBudget(): Double {
         val prefs = requireContext().getSharedPreferences(PREF_BUDGET_NAME, Context.MODE_PRIVATE)
-        return prefs.getFloat(KEY_MONTHLY_BUDGET, DEFAULT_BUDGET.toFloat()).toDouble()
+        return prefs.getFloat(getUserBudgetPrefix() + KEY_MONTHLY_BUDGET, DEFAULT_BUDGET.toFloat()).toDouble()
     }
 
     private fun getSavedBudgetCurrency(): String {
         val prefs = requireContext().getSharedPreferences(PREF_BUDGET_NAME, Context.MODE_PRIVATE)
-        return prefs.getString(KEY_BUDGET_CURRENCY, DEFAULT_BUDGET_CURRENCY) ?: DEFAULT_BUDGET_CURRENCY
+        return prefs.getString(getUserBudgetPrefix() + KEY_BUDGET_CURRENCY, DEFAULT_BUDGET_CURRENCY) ?: DEFAULT_BUDGET_CURRENCY
     }
 
     private fun saveBudget(amount: Double, currency: String) {
         val prefs = requireContext().getSharedPreferences(PREF_BUDGET_NAME, Context.MODE_PRIVATE)
         prefs.edit()
-            .putFloat(KEY_MONTHLY_BUDGET, amount.toFloat())
-            .putString(KEY_BUDGET_CURRENCY, currency)
+            .putFloat(getUserBudgetPrefix() + KEY_MONTHLY_BUDGET, amount.toFloat())
+            .putString(getUserBudgetPrefix() + KEY_BUDGET_CURRENCY, currency)
             .apply()
     }
 

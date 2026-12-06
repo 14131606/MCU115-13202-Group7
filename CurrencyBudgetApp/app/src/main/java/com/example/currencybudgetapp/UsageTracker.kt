@@ -3,7 +3,8 @@ package com.example.currencybudgetapp
 import android.content.Context
 
 class UsageTracker(context: Context) {
-    private val prefs = context.getSharedPreferences("usage", Context.MODE_PRIVATE)
+    private val username = AuthManager(context).currentUser().ifEmpty { "default" }
+    private val prefs = context.getSharedPreferences("usage_$username", Context.MODE_PRIVATE)
     private var pageStart = 0L
 
     // App 開啟時呼叫:記錄開啟時間與次數

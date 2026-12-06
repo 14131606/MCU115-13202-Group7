@@ -8,13 +8,11 @@ import java.util.concurrent.Executors;
 
 public class ExpenseRepository {
     private final ExpenseDao expenseDao;
-    private final LiveData<List<Expense>> allExpenses;
     private final ExecutorService executorService;
 
     public ExpenseRepository(Application application) {
         AppDatabase database = AppDatabase.getInstance(application);
         expenseDao = database.expenseDao();
-        allExpenses = expenseDao.getAllExpenses();
         executorService = Executors.newSingleThreadExecutor();
     }
 
@@ -30,7 +28,7 @@ public class ExpenseRepository {
         executorService.execute(() -> expenseDao.delete(expense));
     }
 
-    public LiveData<List<Expense>> getAllExpenses() {
-        return allExpenses;
+    public LiveData<List<Expense>> getExpensesByUser(String username) {
+        return expenseDao.getExpensesByUser(username);
     }
 }

@@ -19,12 +19,12 @@ public interface ExpenseDao {
     @Delete
     void delete(Expense expense);
 
-    @Query("SELECT * FROM expenses ORDER BY date DESC")
-    LiveData<List<Expense>> getAllExpenses();
+    @Query("SELECT * FROM expenses WHERE username = :username ORDER BY date DESC")
+    LiveData<List<Expense>> getExpensesByUser(String username);
 
-    @Query("SELECT * FROM expenses WHERE category = :category ORDER BY date DESC")
-    LiveData<List<Expense>> getExpensesByCategory(String category);
+    @Query("SELECT * FROM expenses WHERE username = :username AND category = :category ORDER BY date DESC")
+    LiveData<List<Expense>> getExpensesByUserAndCategory(String username, String category);
 
-    @Query("SELECT SUM(amount) FROM expenses WHERE currency = :currency")
-    LiveData<Double> getTotalByCurrency(String currency);
+    @Query("SELECT SUM(amount) FROM expenses WHERE username = :username AND currency = :currency")
+    LiveData<Double> getTotalByUserAndCurrency(String username, String currency);
 }
